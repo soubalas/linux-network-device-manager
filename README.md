@@ -26,6 +26,15 @@ This project aims to implement a multithreaded TCP client-server application for
 - Safe receive-buffer management and null termination.
 - Orderly client disconnection detection.
 - Manual TCP echo and disconnection testing using Netcat.
+- Native TCP client implementation in C.
+- Client connection establishment using `connect()`.
+- IPv4 destination address conversion using `inet_pton()`.
+- Automatic client-side ephemeral port allocation.
+- Client-side partial-send and partial-receive handling.
+- Byte-level echo response validation using `memcmp()`.
+- Connection failure and incomplete-response handling.
+- End-to-end TCP communication between native C applications.
+
 
 ## Technologies
 
@@ -43,6 +52,11 @@ This project aims to implement a multithreaded TCP client-server application for
 make
 ```
 
+The Makefile builds two executables:
+
+- `server` — TCP echo server.
+- `client` — TCP client with echo response validation.
+
 ## Run the Server
 
 ```bash
@@ -50,6 +64,58 @@ make
 ```
 
 The server listens on `127.0.0.1:8080`.
+
+
+## Run the TCP Client
+
+Start the server in one terminal:
+
+```bash
+./server
+```
+
+Open another terminal and run:
+
+```bash
+./client
+```
+
+The client connects to `127.0.0.1:8080`, sends a predefined
+20-byte message, receives the echo response and validates
+the received bytes against the original message.
+
+Expected client output:
+
+```text
+Client socket FD: 3
+Connecting to 127.0.0.1:8080...
+Connected to server successfully
+Sent 20 bytes to server
+Waiting for server response...
+Received 20 bytes from server
+Server response: Hello from C client
+
+Echo validation successful
+Client stopped
+```
+
+## Connection Failure Testing
+
+Run the client without starting the server:
+
+```bash
+./client
+```
+
+If no application is listening on port 8080, the client
+reports a connection refusal and terminates with a
+non-zero exit status.
+
+Check the exit status using:
+
+```bash
+echo $?
+```
 
 ## Connect Using Netcat
 
@@ -89,7 +155,7 @@ ls -l /proc/$(pgrep -x server)/fd
 - [x] Client connection acceptance
 - [x] Linux socket and file descriptor inspection
 - [x] TCP data exchange using send() and recv()
-- [ ] TCP client implementation in C
+- [x] TCP client implementation in C
 - [ ] Application-level command protocol
 - [ ] Message framing and robust I/O handling
 - [ ] Multithreaded client handling
@@ -111,10 +177,28 @@ make clean
 
 Under active development.
 
-The current implementation supports accepting a single TCP client connection, receiving client data, echoing received bytes and detecting orderly client disconnection.
+The current implementation provides a functional TCP
+client-server application written in C using Linux
+POSIX socket APIs.
 
-The server implements partial-send handling, interrupted system call recovery and SIGPIPE suppression.
+The server accepts a single TCP client connection,
+receives client data, echoes the received bytes and
+detects orderly client disconnection.
 
-TCP echo functionality and client disconnection handling have been manually validated using Netcat on Linux.
+The native C client establishes a TCP connection,
+transmits a predefined message, receives the response
+and validates the echoed bytes using `memcmp()`.
 
-The current server processes one receive operation per connection. Continuous communication, application-level message framing and concurrent client handling will be introduced in subsequent development milestones.
+Both applications implement socket error handling,
+partial-send handling, interrupted I/O recovery and
+SIGPIPE suppression. The client additionally handles
+partial receives and incomplete responses.
+
+Successful TCP echo communication, client disconnection,
+connection refusal and Linux socket inspection have been
+manually validated.
+
+The current server processes one receive operation per
+connection. Continuous communication, application-level
+message framing and concurrent client handling will be
+introduced in subsequent development milestones.

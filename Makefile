@@ -1,15 +1,17 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -Werror -g
 
-TARGET = server
-SRC = src/server.c
+TARGETS = server client
 
 .PHONY: all clean
 
-all: $(TARGET)
+all: $(TARGETS)
 
-$(TARGET): $(SRC)
-	$(CC) $(CFLAGS) $(SRC) -o $(TARGET)
+server: src/server.c
+	$(CC) $(CFLAGS) $< -o $@
+
+client: src/client.c
+	$(CC) $(CFLAGS) $< -o $@
 
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGETS)
