@@ -1,0 +1,33 @@
+# Compiled executables
+/server
+/client
+/byte_order
+
+# Object and library files
+*.o
+*.a
+*.so
+
+# Build directories
+build/
+bin/
+
+# Debugging files
+core
+core.[0-9]*
+*.log
+*.out
+
+# Test coverage files
+*.gcda
+*.gcno
+*.gcov
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Editor temporary files
+*.swp
+*.swo
+*~
