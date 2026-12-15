@@ -5,7 +5,8 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <string.h>
-#include <errno.h>
+
+#include "socket_utils.h"
 
 #define SERVER_IP "127.0.0.1"
 #define SERVER_PORT 8080
@@ -66,100 +67,109 @@ int main(void)
 
 	printf("Connected to server successfully\n");
 
-	/* Step 4: Send a message to the server */
-	const char *message = "Hello from C client\n";
+	/* Step 4: Interactive client communication */
 
-	size_t message_len = strlen(message);
-	size_t total_sent = 0;
+	char message[BUFFER_SIZE];
+	char buffer[BUFFER_SIZE];
 
-	while (total_sent < message_len)
+	printf("Enter messages to send to the server.\n");
+	printf("Press Ctrl+D to disconnect.\n\n");
+
+	while (1)
 	{
-		ssize_t bytes_sent = send(
-				client_fd,
-				message + total_sent,
-				message_len - total_sent,
-				MSG_NOSIGNAL);
+		printf("Enter message: ");
+		fflush(stdout);
 
-		if (bytes_sent == -1 && errno == EINTR)
+		/* Read user input */
+
+		if (fgets(message, sizeof(message), stdin) == NULL)
 		{
+			if (ferror(stdin))
+			{
+				perror("Input failed");
+				close(client_fd);
+				return EXIT_FAILURE;
+			}
+
+			printf("\nEnd of input detected\n");
+			break;
+		}
+
+		size_t message_len = strlen(message);
+
+		/* Detect oversized input */
+
+		if (message_len == sizeof(message) - 1 &&
+				message[message_len - 1] != '\n')
+		{
+			int ch;
+
+			while ((ch = getchar()) != '\n' && ch != EOF)
+			{
+				/* Discard remaining input */
+			}
+
+			if (ferror(stdin))
+			{
+				perror("Input failed");
+				close(client_fd);
+				return EXIT_FAILURE;
+			}
+
+			fprintf(stderr, "Input too long. Try again.\n");
 			continue;
 		}
 
-		if (bytes_sent <= 0)
-		{
-			if (bytes_sent == -1)
-			{
-				perror("Send failed");
-			}
-			else
-			{
-				fprintf(stderr, "Send made no progress\n");
-			}
+		/* Send user message */
 
+		if (send_all(client_fd, message, message_len) == -1)
+		{
+			perror("Send failed");
 			close(client_fd);
 			return EXIT_FAILURE;
 		}
 
-		total_sent += (size_t)bytes_sent;
-	}
+		printf("Sent %zu bytes to server\n", message_len);
 
-	printf("Sent %zu bytes to server\n", total_sent);
+		/* Receive the echo response */
 
-	/* Step 5: Receive the echo response */
-	char buffer[BUFFER_SIZE];
-	size_t total_received = 0;
-
-	printf("Waiting for server response...\n");
-
-	while (total_received < message_len)
-	{
-		ssize_t bytes_received = recv(
-				client_fd,
-				buffer + total_received,
-				message_len - total_received,
-				0);
-
-		if (bytes_received == -1 && errno == EINTR)
-		{
-			continue;
-		}
-
-		if (bytes_received == -1)
+		if (recv_exact(client_fd, buffer, message_len) == -1)
 		{
 			perror("Receive failed");
 			close(client_fd);
 			return EXIT_FAILURE;
 		}
 
-		if (bytes_received == 0)
+		buffer[message_len] = '\0';
+
+		printf("Received %zu bytes from server\n", message_len);
+
+		printf("Server response: %s", buffer);
+
+		if (message_len > 0 &&
+				buffer[message_len - 1] != '\n')
 		{
-			fprintf(stderr, "Server closed connection before complete response\n");
+			printf("\n");
+		}
+
+		/* Validate the echo response */
+
+		if (memcmp(buffer, message, message_len) != 0)
+		{
+			fprintf(stderr, "Echo validation failed\n");
 			close(client_fd);
 			return EXIT_FAILURE;
 		}
 
-		total_received += (size_t)bytes_received;
+		printf("Echo validation successful\n\n");
 	}
 
-	buffer[total_received] = '\0';
+	/* Step 5: Close socket */
 
-	printf("Received %zu bytes from server\n", total_received);
-	printf("Server response: %s\n", buffer);
-
-	/* Step 6: Validate the echo response */
-	if (memcmp(buffer, message, message_len) != 0)
-	{
-		fprintf(stderr, "Echo validation failed\n");
-		close(client_fd);
-		return EXIT_FAILURE;
-	}
-
-	printf("Echo validation successful\n");
-
-	/* Step 7: Close socket */
 	close(client_fd);
 
 	printf("Client stopped\n");
 
 	return EXIT_SUCCESS;
+
 }

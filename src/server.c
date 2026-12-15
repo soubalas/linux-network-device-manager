@@ -6,22 +6,68 @@
 #include <unistd.h>
 #include <errno.h>
 
+#include "socket_utils.h"
+
 #define SERVER_PORT 8080
 #define BACKLOG 5
 #define BUFFER_SIZE 1024
 
+static int handle_client(int client_fd)
+{
+	char buffer[BUFFER_SIZE];
+
+	while (1)
+	{
+		ssize_t bytes_received;
+
+		printf("Waiting for client data...\n");
+
+		do
+		{
+			bytes_received = recv(
+					client_fd,
+					buffer,
+					sizeof(buffer) - 1,
+					0
+					);
+		} while (bytes_received == -1 && errno == EINTR);
+
+		if (bytes_received == -1)
+		{
+			perror("Receive failed");
+			return -1;
+		}
+
+		if (bytes_received == 0)
+		{
+			printf("Client disconnected\n");
+			return 0;
+		}
+
+		buffer[bytes_received] = '\0';
+
+		printf("Received %zd bytes\n", bytes_received);
+		printf("Client message: %s\n", buffer);
+
+		if (send_all(client_fd,
+					buffer,
+					(size_t)bytes_received) == -1)
+		{
+			perror("Send failed");
+			return -1;
+		}
+
+		printf("Echoed %zd bytes to client\n", bytes_received);
+
+	}
+}
+
 int main(void)
 {
 	int server_fd;
-	int client_fd;
 	int opt = 1;
 
 	struct sockaddr_in server_addr = {0};
-	struct sockaddr_in client_addr = {0};
-
-	socklen_t client_len = sizeof(client_addr);
-
-	char client_ip[INET_ADDRSTRLEN];
 
 	/* Step 1: Create TCP socket */
 	server_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -70,117 +116,77 @@ int main(void)
 			SERVER_PORT);
 
 	printf("Listening socket FD: %d\n", server_fd);
-	printf("Waiting for client connection...\n");
 
-	/* Step 5: Accept a client connection */
-	client_fd = accept(
-			server_fd,
-			(struct sockaddr *)&client_addr,
-			&client_len);
+	/* Step 5: Accept and handle clients continuously */
 
-	if (client_fd == -1)
+	while (1)
 	{
-		perror("Accept failed");
-		close(server_fd);
-		return EXIT_FAILURE;
-	}
+		struct sockaddr_in client_addr = {0};
 
-	/* Convert client IP to readable format */
-	if (inet_ntop(AF_INET,
-				&client_addr.sin_addr,
-				client_ip,
-				sizeof(client_ip)) == NULL)
-	{
-		perror("inet_ntop failed");
-		close(client_fd);
-		close(server_fd);
-		return EXIT_FAILURE;
-	}
+		socklen_t client_len = sizeof(client_addr);
 
-	printf("Client connected successfully\n");
+		char client_ip[INET_ADDRSTRLEN];
 
-	printf("Client IP: %s\n", client_ip);
+		int client_fd;
 
-	printf("Client port: %u\n",
-			(unsigned int)ntohs(client_addr.sin_port));
+		printf("Waiting for client connection...\n");
 
-	printf("Connected socket FD: %d\n", client_fd);
-
-	char buffer[BUFFER_SIZE];
-	ssize_t bytes_received;
-
-	printf("Waiting for client data...\n");
-
-	do
-	{
-		bytes_received = recv(client_fd,
-				buffer,
-				sizeof(buffer) - 1,
-				0);
-	} while (bytes_received == -1 && errno == EINTR);
-
-	if (bytes_received == -1)
-	{
-		perror("Receive failed");
-		close(client_fd);
-		close(server_fd);
-		return EXIT_FAILURE;
-	}
-
-	if (bytes_received == 0)
-	{
-		printf("Client disconnected\n");
-	}
-	else
-	{
-		buffer[bytes_received] = '\0';
-
-		printf("Received %zd bytes\n", bytes_received);
-		printf("Client message: %s\n", buffer);
-
-		size_t total_sent = 0;
-
-		while (total_sent < (size_t)bytes_received)
+		do
 		{
-			ssize_t bytes_sent = send(
-					client_fd,
-					buffer + total_sent,
-					(size_t)bytes_received - total_sent,
-					MSG_NOSIGNAL);
+			client_len = sizeof(client_addr);
 
-			if (bytes_sent == -1 && errno == EINTR)
-			{
-				continue;
-			}
+			client_fd = accept(
+					server_fd,
+					(struct sockaddr *)&client_addr,
+					&client_len
+					);
 
-			if (bytes_sent <= 0)
-			{
-				if (bytes_sent == -1)
-				{
-					perror("Send failed");
-				}
-				else
-				{
-					fprintf(stderr, "Send made no progress\n");
-				}
+		} while (client_fd == -1 && errno == EINTR);
 
-				close(client_fd);
-				close(server_fd);
-
-				return EXIT_FAILURE;
-			}
-
-			total_sent += (size_t)bytes_sent;
+		if (client_fd == -1)
+		{
+			perror("Accept failed");
+			close(server_fd);
+			return EXIT_FAILURE;
 		}
 
-		printf("Echoed %zu bytes to client\n", total_sent);
+		/* Convert client IP to readable format */
+
+		if (inet_ntop(AF_INET,
+					&client_addr.sin_addr,
+					client_ip,
+					sizeof(client_ip)) == NULL)
+		{
+			perror("inet_ntop failed");
+			close(client_fd);
+			continue;
+		}
+
+		printf("Client connected successfully\n");
+
+		printf("Client IP: %s\n", client_ip);
+
+		printf("Client port: %u\n",
+				(unsigned int)ntohs(client_addr.sin_port));
+
+		printf("Connected socket FD: %d\n", client_fd);
+
+		/* Handle client communication */
+
+		int result = handle_client(client_fd);
+
+		if (result == -1)
+		{
+			fprintf(stderr, "Client communication failed\n");
+		}
+
+		/* Release the connected socket */
+
+		if (close(client_fd) == -1)
+		{
+			perror("Client socket close failed");
+		}
+
+		printf("Client session ended\n\n");
 	}
-
-	/* Step 6: Close sockets */
-	close(client_fd);
-	close(server_fd);
-
-	printf("Server stopped\n");
-
-	return EXIT_SUCCESS;
 }
